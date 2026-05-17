@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <!-- Кодировка и настройки для мобильных устройств -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Космический питомец</title>
+    <style>
+        /* === Глобальные стили и переменные темы Telegram === */
+        /* CSS-переменные: их значения будут установлены из Telegram WebApp SDK */
+        :root {
+            --bg-color: #ffffff;
+            --text-color: #000000;
+            --button-color: #2481cc;
+            --button-text-color: #ffffff;
+            --secondary-bg-color: #f0f0f0;
+            --hint-color: #999999;
+            --link-color: #2481cc;
+        }
+
+        /* Общие настройки страницы */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-start;
+            min-height: 100vh;
+            transition: background-color 0.3s, color 0.3s;
+            box-sizing: border-box;
+        }
+
+        /* Главный контейнер приложения */
+        main {
+            max-width: 400px;
+            width: 100%;
+            text-align: center;
+        }
+
+        /* Секция с питомцем */
+        #pet-section {
+            margin: 30px 0;
+        }
+
+        /* Смайлик питомца */
+        .pet {
+            font-size: 80px;
+            transition: transform 0.2s;
+            display: inline-block;
+        }
+
+        /* Анимация увеличения при кормлении (добавляется на 1 секунду) */
+        .pop-animation {
+            animation: pop 1s ease;
+        }
+
+        /* Ключевые кадры анимации: смайлик слегка увеличивается и возвращается */
+        @keyframes pop {
+            0%   { transform: scale(1); }
+            50%  { transform: scale(1.3); }
+            100% { transform: scale(1); }
+        }
+
+        /* Блок со статистикой */
+        #stats {
+            width: 100%;
+        }
+
+        /* Одна строка с показателем (сытость / настроение) */
+        .stat {
+            margin-bottom: 25px;
+            text-align: left;
+        }
+
+        /* Название показателя */
+        .stat-label {
+            font-weight: bold;
+            margin: 0 0 5px 0;
+            font-size: 1.1em;
+        }
+
+        /* Кастомный прогресс-бар */
+        .progress-bar {
+            background-color: var(--secondary-bg-color);
+            border-radius: 12px;
+            height: 24px;
+            width: 100%;
+            overflow: hidden;
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 5px;
+        }
+
+        /* Заполнение прогресс-бара */
+        .progress-fill {
+            background-color: var(--button-color);
+            height: 100%;
+            width: 0%;          /* ширина будет меняться через JS */
+            border-radius: 12px;
+            transition: width 0.5s ease;
+        }
+
+        /* Текстовое значение (цифра) */
+        .stat-value {
+            font-size: 0.9em;
+            color: var(--hint-color);
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <!-- Секция питомца -->
+        <section id="pet-section">
+            <!-- Смайлик питомца, по умолчанию собачка 🐶 -->
+            <div id="pet-emoji" class="pet">🐶</div>
+        </section>
+
+        <!-- Секция со шкалами -->
+        <section id="stats">
+            <!-- Сытость -->
+            <div class="stat">
+                <p class="stat-label">Сытость</p>
+                <!-- role="progressbar" делает этот div доступным для скринридеров,
+                     aria-label задаёт название показателя -->
+                <div id="hunger-bar" class="progress-bar" role="progressbar"
+                     aria-label="Сытость" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100">
+                    <div class="progress-fill" id="hunger-fill" style="width: 100%;"></div>
+                </div>
+                <span id="hunger-value" class="stat-value">100</span>
+            </div>
+
+            <!-- Настроение -->
+            <div class="stat">
+                <p class="stat-label">Настроение</p>
+                <div id="mood-bar" class="progress-bar" role="progressbar"
+                     aria-label="Настроение" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100">
+                    <div class="progress-fill" id="mood-fill" style="width: 100%;"></div>
+                </div>
+                <span id="mood-value" class="stat-value">100</span>
+            </div>
+        </section>
+    </main>
+
+    <!-- Подключаем Telegram Web App SDK (документация: https://core.telegram.org/bots/webapps) -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+    <!-- Вся логика приложения -->
+    <script>
+        // Ждём, пока HTML-страница полностью загрузится и DOM станет доступен
+        document.addEventListener('DOMContentLoaded', function() {
+            // === 1. Инициализация Telegram WebApp ===
+            // Получаем главный объект WebApp, через который идёт работа с Telegram
+            const tg = window.Telegram.WebApp;
+
+            // Сообщаем Telegram, что приложение загрузилось и готово к отображению
+            tg.ready();
+
+            // === 2. Применяем цветовую тему Telegram ===
+            // Берём параметры темы из объекта themeParams (цвета, которые использует клиент Telegram)
+            const themeParams = tg.themeParams;
+            // Для удобства будем сохранять CSS-переменные в корневом элементе <html>
+            const root = document.documentElement;
+
+            // Функция, которая обновляет CSS-переменные значениями из Telegram
+            function applyTelegramTheme(params) {
+                root.style.setProperty('--bg-color', params.bg_color || '#ffffff');
+                root.style.setProperty('--text-color', params.text_color || '#000000');
+                root.style.setProperty('--button-color', params.button_color || '#2481cc');
+                root.style.setProperty('--button-text-color', params.button_text_color || '#ffffff');
+                root.style.setProperty('--secondary-bg-color', params.secondary_bg_color || '#f0f0f0');
+                root.style.setProperty('--hint-color', params.hint_color || '#999999');
+                root.style.setProperty('--link-color', params.link_color || '#2481cc');
+                // Меняем фон и цвет текста самой страницы
+                document.body.style.backgroundColor = 'var(--bg-color)';
+                document.body.style.color = 'var(--text-color)';
+            }
+            // Сразу применяем тему
+            applyTelegramTheme(themeParams);
+
+            // Если пользователь изменит тему в Telegram, обновим цвета на лету
+            tg.onEvent('themeChanged', function() {
+                applyTelegramTheme(tg.themeParams);
+            });
+
+            // === 3. Находим все нужные элементы на странице ===
+            const petEmoji = document.getElementById('pet-emoji');         // смайлик питомца
+            const hungerFill = document.getElementById('hunger-fill');     // заполнение шкалы сытости
+            const hungerValue = document.getElementById('hunger-value');   // цифра сытости
+            const hungerBar = document.getElementById('hunger-bar');       // сам прогресс-бар сытости
+            const moodFill = document.getElementById('mood-fill');         // заполнение шкалы настроения
+            const moodValue = document.getElementById('mood-value');       // цифра настроения
+            const moodBar = document.getElementById('mood-bar');           // сам прогресс-бар настроения
+
+            // === 4. Состояние питомца (начальные значения) ===
+            let hunger = 100;   // сытость, от 0 до 100
+            let mood = 100;     // настроение, от 0 до 100
+
+            // === 5. Главная кнопка Telegram (MainButton) ===
+            // Она всегда находится внизу экрана в Mini App
+            const mainButton = tg.MainButton;
+            mainButton.setText('Покормить 🥩');   // текст на кнопке
+            mainButton.show();                     // показываем кнопку
+            // Назначаем обработчик клика – функцию кормления
+            mainButton.onClick(function() {
+                feedPet();
+            });
+
+            // === 6. Функция обновления интерфейса (шкалы и смайлик) ===
+            function updateUI() {
+                // Ограничиваем значения, чтобы они точно были от 0 до 100
+                const clampedHunger = Math.min(100, Math.max(0, hunger));
+                const clampedMood = Math.min(100, Math.max(0, mood));
+
+                // Обновляем шкалу сытости
+                hungerFill.style.width = clampedHunger + '%';           // ширина заполнения
+                hungerValue.textContent = clampedHunger;                // текст под шкалой
+                hungerBar.setAttribute('aria-valuenow', clampedHunger); // для доступности
+
+                // Обновляем шкалу настроения
+                moodFill.style.width = clampedMood + '%';
+                moodValue.textContent = clampedMood;
+                moodBar.setAttribute('aria-valuenow', clampedMood);
+
+                // Выбираем смайлик по правилам игры
+                let emoji;
+                if (hunger > 70 && mood > 70) {
+                    emoji = '😄';   // питомец счастлив, если сыт и в хорошем настроении
+                } else if (hunger < 30 || mood < 30) {
+                    emoji = '😢';   // питомец грустит, если голоден или настроение плохое
+                } else {
+                    emoji = '😐';   // нейтральное состояние
+                }
+                // Меняем текст внутри блока с питомцем
+                petEmoji.textContent = emoji;
+            }
+
+            // === 7. Функция кормления питомца ===
+            function feedPet() {
+                // Увеличиваем сытость на 25, но не превышаем 100
+                hunger = Math.min(hunger + 25, 100);
+                // Увеличиваем настроение на 10, но не превышаем 100
+                mood = Math.min(mood + 10, 100);
+
+                // Обновляем экран
+                updateUI();
+
+                // Запускаем анимацию увеличения смайлика
+                // Удаляем класс анимации, если он был, и принудительно вызываем
+                // пересчёт стилей (reflow), чтобы анимация перезапустилась даже при быстрых нажатиях
+                petEmoji.classList.remove('pop-animation');
+                void petEmoji.offsetWidth; // маленький трюк для сброса анимации
+                petEmoji.classList.add('pop-animation');
+
+                // Через 1 секунду (длительность анимации) убираем класс,
+                // чтобы можно было снова воспроизвести анимацию позже
+                setTimeout(function() {
+                    petEmoji.classList.remove('pop-animation');
+                }, 1000);
+
+                // Показываем всплывающее окно в стиле Telegram с сообщением
+                // showAlert — встроенный метод WebApp, появляется модальное окно с кнопкой "ОК"
+                tg.showAlert('Ням-ням! 🍖 Питомец покормлен и радуется!');
+            }
+
+            // === 8. Периодическое уменьшение показателей (каждые 3 секунды) ===
+            function decreaseStats() {
+                // Запоминаем сытость до уменьшения, чтобы понять, упала ли она до 0
+                const previousHunger = hunger;
+
+                // Уменьшаем сытость на 3, но не даём уйти ниже 0
+                hunger = Math.max(hunger - 3, 0);
+                // Уменьшаем настроение на 2, но не ниже 0
+                mood = Math.max(mood - 2, 0);
+
+                // Если сытость только что стала равна 0 (а до этого была выше),
+                // показываем тревожное предупреждение
+                if (previousHunger > 0 && hunger === 0) {
+                    tg.showAlert('О нет! 😢 Питомец совсем голоден! Покорми его скорее!');
+                }
+
+                // Обновляем интерфейс с новыми значениями
+                updateUI();
+            }
+
+            // Запускаем таймер: decreaseStats будет вызываться каждые 3000 миллисекунд (3 секунды)
+            setInterval(decreaseStats, 3000);
+
+            // === 9. Первичное отображение ===
+            // Вызываем updateUI, чтобы смайлик и шкалы сразу пришли в соответствие
+            // с начальными значениями (100, 100) -> смайлик станет 😄
+            updateUI();
+        });
+    </script>
+</body>
+</html>
